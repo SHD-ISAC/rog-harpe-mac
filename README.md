@@ -2,7 +2,7 @@
 
 A native macOS command-line utility for the **ROG Harpe Ace Aim Lab Edition** paired to a **ROG OMNI Receiver** (USB ID 0b05:1ace). It uses macOS IOKit, runs on demand, and saves changes to the mouse's active onboard profile.
 
-On a Harpe Ace Aim Lab Edition paired to an OMNI receiver, `v0.1.0-alpha.1` read the active onboard profile, all four DPI stages, and an active Booster with a configured rate of 8000 Hz. The owner also reported successful DPI changes. GitHub Actions builds the universal binary and checks its argument handling. Polling-rate writes and persistence after a mouse power cycle still need hardware testing.
+An owner used `v0.1.0-alpha.1` to set the four DPI stages of a Harpe Ace Aim Lab Edition to 1600, 2400, 3200 and 4800. After switching the mouse to wired mode and back to 2.4 GHz, `status` read back all four values in onboard profile 1 via the OMNI receiver. It also reported an active Booster and an 8000 Hz configured rate. GitHub Actions builds the universal binary and checks its argument handling. Polling-rate writes still need hardware testing.
 
 ## Download and try
 
