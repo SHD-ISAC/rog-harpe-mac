@@ -2,7 +2,7 @@
 
 A native macOS command-line utility for the **ROG Harpe Ace Aim Lab Edition** paired to a **ROG OMNI Receiver** (USB ID 0b05:1ace). It uses macOS IOKit, runs on demand, and saves changes to the mouse's active onboard profile.
 
-**Status.** This is an early release candidate. The macOS build checks the executable and its argument handling on GitHub Actions. Hardware read/write verification on the Harpe Ace + OMNI + Polling Rate Booster is pending.
+On a Harpe Ace Aim Lab Edition paired to an OMNI receiver, `v0.1.0-alpha.1` read the active onboard profile, all four DPI stages, and an active Booster with a configured rate of 8000 Hz. The owner also reported successful DPI changes. GitHub Actions builds the universal binary and checks its argument handling. Polling-rate writes and persistence after a mouse power cycle still need hardware testing.
 
 ## Download and try
 
@@ -15,7 +15,9 @@ cd rog-harpe-mac
 ./rog-harpe-mac status
 ~~~
 
-Connect the receiver and wake the mouse before running status. If macOS reports IOKit error 0xe00002e2, allow your terminal app under **System Settings → Privacy & Security → Input Monitoring**, then quit and reopen the terminal.
+The initial pre-release uses an ad hoc signature. If Gatekeeper blocks the verified download, use **Open Anyway** for `rog-harpe-mac` under **System Settings → Privacy & Security → Security**, then try `status` again. [Apple's instructions](https://support.apple.com/en-us/102445)
+
+Connect the receiver and wake the mouse before running `status`. If macOS reports IOKit error `0xe00002e2`, allow your terminal app under **System Settings → Privacy & Security → Input Monitoring**, then quit and reopen the terminal.
 
 ## Commands
 
@@ -29,7 +31,7 @@ Connect the receiver and wake the mouse before running status. If macOS reports 
 
 DPI values range from 100 to 36000 in steps of 50. Base polling rates are 125, 250, 500 and 1000 Hz. The Booster adds 2000, 4000 and 8000 Hz. Status reports the configured rate from the device. Actual USB report timing requires a separate measurement.
 
-The utility checks the receiver's paired-device list for the Harpe Ace before reading mouse settings. It reads settings back around the onboard save operation. If a save cannot be confirmed, reconnect the receiver and run status before trying again.
+The utility checks the receiver's paired-device list for the Harpe Ace before reading mouse settings. When a value changes, it checks the new settings, asks the mouse to save the active onboard profile, waits for the save acknowledgment, and checks the settings again. To verify persistence, turn the mouse off and back on, then run `status` in the same onboard profile.
 
 ## Build from source
 
