@@ -1,0 +1,107 @@
+name: macOS build and release
+
+"on":
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Read version
+        id: version
+        run: |
+          version="$(cat VERSION)"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[[:alnum:]]+([.-][[:alnum:]]+)*)?$ ]]; then
+            echo "Invalid VERSION" >&2
+            exit 1
+          fi
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+
+      - name: Build universal macOS executable
+        run: |
+          mkdir -p build
+          xcrun clang -std=c17 -O2 -Wall -Wextra -Wpedantic -Werror \
+            -arch arm64 -arch x86_64 -mmacosx-version-min=13.0 \
+            rog-harpe-mac.c -framework IOKit -framework CoreFoundation \
+            -o build/rog-harpe-mac
+          xcrun lipo -verify_arch arm64 x86_64 build/rog-harpe-mac
+          codesign --force --sign - --timestamp=none build/rog-harpe-mac
+          codesign --verify --strict build/rog-harpe-mac
+
+      - name: Smoke test CLI
+        run: |
+          build/rog-harpe-mac --help | grep -F '8000 Hz'
+          if build/rog-harpe-mac dpi 5 4800 >build/invalid-dpi.log 2>&1 ||
+             build/rog-harpe-mac rate 3000 >build/invalid-rate.log 2>&1; then
+            echo "The CLI accepted an invalid hardware setting" >&2
+            exit 1
+          fi
+          grep -F 'rog-harpe-mac dpi STAGE DPI' build/invalid-dpi.log
+          grep -F 'rog-harpe-mac rate HZ' build/invalid-rate.log
+
+      - name: Package release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          mkdir -p dist/rog-harpe-mac
+          cp build/rog-harpe-mac README.md LICENSE dist/rog-harpe-mac/
+          cd dist
+          COPYFILE_DISABLE=1 tar -czf rog-harpe-mac-macos-universal.tar.gz rog-harpe-mac
+          shasum -a 256 rog-harpe-mac-macos-universal.tar.gz > SHA256SUMS
+          shasum -a 256 -c SHA256SUMS
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          name: macos-universal
+          path: |
+            dist/rog-harpe-mac-macos-universal.tar.gz
+            dist/SHA256SUMS
+          if-no-files-found: error
+
+  release:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ needs.build.outputs.tag }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: macos-universal
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          sha256sum -c SHA256SUMS
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "$TAG already has a release."
+            exit 0
+          fi
+          flags=()
+          if [[ "$TAG" == *-* ]]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "$TAG" rog-harpe-mac-macos-universal.tar.gz SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "$TAG" --generate-notes \
+            --notes 'Download the macOS universal archive and SHA256SUMS. See the README for supported hardware and verification status.' "${flags[@]}"
