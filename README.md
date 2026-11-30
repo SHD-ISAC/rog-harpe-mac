@@ -4,7 +4,7 @@ A native macOS command-line utility for the **ROG Harpe Ace Aim Lab Edition** pa
 
 An owner used `v0.1.0-alpha.1` to set the four DPI stages of a Harpe Ace Aim Lab Edition to 1600, 2400, 3200 and 4800. After switching the mouse to wired mode and back to 2.4 GHz, `status` read back all four values in onboard profile 1 via the OMNI receiver. It also reported an active Booster and an 8000 Hz configured rate. GitHub Actions builds the universal binary and checks its argument handling. Polling-rate writes still need hardware testing.
 
-In a later test, the owner used the DPI control in Bluetooth mode and then returned to 2.4 GHz. The next `status` read the factory stages of 400, 800, 1600 and 3200 DPI. Check the `Onboard profile` in `status` before reapplying settings. To isolate the effect of the mode switch, compare `status` before and after a round trip through Bluetooth without pressing the DPI button.
+In a later test, the owner used the DPI control in Bluetooth mode and then returned to 2.4 GHz. The next `status` read the factory stages of 400, 800, 1600 and 3200 DPI. The owner restored the custom stages through the CLI and has been unable to reproduce the symptom since. If it recurs, capture the full `status` output, including `Onboard profile`, before reapplying settings.
 
 ## Download and try
 
