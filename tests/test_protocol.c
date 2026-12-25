@@ -476,6 +476,123 @@ static void test_cli_parser(void)
     assert(!harpe_parse_command(3, bad11, &cmd, err, sizeof(err)));
     char *bad12[] = {"rog-harpe-mac", "rate", "1000", "--raw"};
     assert(!harpe_parse_command(4, bad12, &cmd, err, sizeof(err)));
+    char *bad13[] = {"rog-harpe-mac", "rgb", "cycle", "--zone", "dock"};
+    assert(!harpe_parse_command(5, bad13, &cmd, err, sizeof(err)));
+
+    /* RGB write commands default to zone_all (0x03) and accept --zone and --raw */
+    char *a20[] = {"rog-harpe-mac", "--mode", "omni", "rgb", "cycle",
+                   "--brightness", "50", "--no-save", "--raw"};
+    assert(harpe_parse_command(9, a20, &cmd, err, sizeof(err)) &&
+           cmd.operation == op_rgb_set && cmd.rgb_mode == light_color_cycle &&
+           !cmd.has_zone && cmd.rgb_zone == zone_all && cmd.show_raw && cmd.no_save);
+
+    char *a21[] = {"rog-harpe-mac", "rgb", "cycle", "--zone", "scrollwheel", "--raw"};
+    assert(harpe_parse_command(6, a21, &cmd, err, sizeof(err)) &&
+           cmd.operation == op_rgb_set && cmd.has_zone &&
+           cmd.rgb_zone == zone_scrollwheel && cmd.show_raw);
+
+    char *a22[] = {"rog-harpe-mac", "rgb", "cycle", "--zone", "logo"};
+    assert(harpe_parse_command(5, a22, &cmd, err, sizeof(err)) &&
+           cmd.operation == op_rgb_set && cmd.has_zone && cmd.rgb_zone == zone_logo);
+}
+
+static void test_real_hardware_captures(void)
+{
+    /* Real Harpe Ace Aim Lab Edition (OMNI 0b05:1ace) Profile 5 captures */
+    const Report p5_rgb = {{0x03, 0x12, 0x03, 0x00, 0x00,
+                            0x01, 0x32, 0x00, 0xfc, 0xfe, 0x00, 0x00}};
+    LightingSetting ls;
+    assert(harpe_parse_rgb(&p5_rgb, &ls));
+    assert(ls.valid && ls.mode == light_breathing && ls.brightness == 50 &&
+           ls.color.r == 0x00 && ls.color.g == 0xfc && ls.color.b == 0xfe &&
+           ls.speed == anim_medium && !ls.random_color && ls.direction == anim_cw);
+
+    const Report p5_profile = {{0x03, 0x12, 0x00, 0x00, 0x00, 0x08, 0x00, 0x07,
+                                0x00, 0x05, 0x07, 0x04, 0x03, 0xff, 0xff, 0x10,
+                                0x00, 0x08, 0x00}};
+    int profile = 0, stage = 0;
+    assert(harpe_parse_profile(&p5_profile, &profile, &stage));
+    assert(profile == 5 && stage == 3);
+
+    const Report p5_config = {{0x03, 0x12, 0x04, 0x00, 0x00, 0xff, 0xff, 0xff,
+                               0xff, 0xff, 0xff, 0xff, 0xff, 0x03, 0x00, 0x02, 0x00}};
+    int base = 0, boosted = 0, eff = 0, angle = 0;
+    bool snap = false;
+    uint8_t db_raw = 0;
+    assert(harpe_parse_config(&p5_config, booster_inactive, &base, &boosted,
+                              &eff, &snap, &angle, &db_raw));
+    assert(base == 3 && boosted == 3 && eff == 3 && harpe_rate_hz(eff) == 1000 &&
+           db_raw == debounce_ms12 && !snap && angle == 0);
+
+    const Report p5_dpi = {{0x03, 0x12, 0x04, 0x02, 0x00,
+                            0x1f, 0x00, 0x1f, 0x00,
+                            0x2f, 0x00, 0x2f, 0x00,
+                            0x3f, 0x00, 0x3f, 0x00,
+                            0x5f, 0x00, 0x5f, 0x00}};
+    int dpis[harpe_stage_count];
+    assert(harpe_parse_dpi(&p5_dpi, dpis));
+    assert(dpis[0] == 1600 && dpis[1] == 2400 && dpis[2] == 3200 && dpis[3] == 4800);
+
+    const Report p5_colors = {{0x03, 0x12, 0x04, 0x03, 0x00,
+                               0xff, 0x00, 0x00,
+                               0xff, 0x00, 0xff,
+                               0x00, 0x00, 0xff,
+                               0x00, 0xff, 0x00}};
+    RgbColor colors[harpe_stage_count];
+    assert(harpe_parse_dpi_colors(&p5_colors, colors));
+    assert(colors[0].r == 0xff && colors[0].g == 0x00 && colors[0].b == 0x00);
+    assert(colors[1].r == 0xff && colors[1].g == 0x00 && colors[1].b == 0xff);
+    assert(colors[2].r == 0x00 && colors[2].g == 0x00 && colors[2].b == 0xff);
+    assert(colors[3].r == 0x00 && colors[3].g == 0xff && colors[3].b == 0x00);
+
+    const Report p5_power = {{0x03, 0x12, 0x07, 0x00, 0x00, 0x26, 0x02, 0x14, 0xc4, 0x0e}};
+    PowerStatus ps;
+    assert(harpe_parse_power(&p5_power, &ps));
+    assert(ps.battery_valid && !ps.sleeping && ps.battery_percent == 38 &&
+           !ps.charging && ps.power_valid && ps.power_off == power_off_3m &&
+           ps.low_battery_warning == 20);
+
+    const Report p5_lod = {{0x03, 0x12, 0x06, 0x00, 0x00, 0x00, 0xff, 0xff}};
+    LiftOffDistance lod;
+    assert(harpe_parse_lod_report(&p5_lod, &lod) && lod == lod_low);
+
+    const Report p5_accel = {{0x03, 0x12, 0x04, 0x01, 0x00, 0x00, 0x00}};
+    int acc = -1, dec = -1;
+    assert(harpe_parse_accel(&p5_accel, &acc, &dec) && acc == 0 && dec == 0);
+
+    /* Profile 1 post-cycle capture: firmware retained previous static FF0000 bytes */
+    const Report p1_rgb_after_cycle = {{0x03, 0x12, 0x03, 0x00, 0x00,
+                                        0x02, 0x32, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00}};
+    assert(harpe_parse_rgb(&p1_rgb_after_cycle, &ls));
+    assert(ls.valid && ls.mode == light_color_cycle && ls.brightness == 50 &&
+           ls.color.r == 0xff && ls.color.g == 0x00 && ls.color.b == 0x00);
+
+    /* Regression: ColorCycle write uses zone_all (0x03) per G-Helper & OpenRGB,
+     * clears RGB to 00 00 00, and zeros unsupported dir/rnd/spd bytes. */
+    LightingSetting cur_static = {
+        .mode = light_static,
+        .brightness = 50,
+        .color = {0xff, 0x00, 0x00},
+        .valid = true
+    };
+    Command cycle_cmd;
+    char err[128];
+    char *argv[] = {"rog-harpe-mac", "--mode", "omni", "rgb", "cycle", "--brightness", "50"};
+    assert(harpe_parse_command(7, argv, &cycle_cmd, err, sizeof(err)));
+    LightingSetting wanted;
+    assert(harpe_rmw_rgb(&cur_static, &cycle_cmd, &wanted));
+    assert(wanted.mode == light_color_cycle && wanted.brightness == 50 &&
+           wanted.color.r == 0 && wanted.color.g == 0 && wanted.color.b == 0);
+    Report tx;
+    assert(harpe_build_set_rgb(harpe_omni_mouse_report_id, &wanted,
+                               cycle_cmd.rgb_zone, &tx));
+    const uint8_t expected[13] = {
+        0x03, 0x51, 0x28, 0x03, 0x00, 0x02, 0x32,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+    };
+    assert(memcmp(tx.bytes, expected, sizeof(expected)) == 0);
+    /* Readback still matches even when firmware retains previous static RGB bytes. */
+    assert(harpe_rgb_matches(&ls, &wanted));
 }
 
 int main(void)
@@ -486,6 +603,7 @@ int main(void)
     test_packet_builders_and_parsers();
     test_rgb_protocol_and_rmw();
     test_cli_parser();
+    test_real_hardware_captures();
     puts("All protocol and CLI unit tests passed.");
     return 0;
 }

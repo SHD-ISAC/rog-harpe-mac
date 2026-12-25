@@ -279,6 +279,25 @@ bool harpe_parse_lighting_mode(const char *arg, LightingMode *out)
     return false;
 }
 
+bool harpe_parse_lighting_zone(const char *arg, LightingZone *out)
+{
+    if (!arg || !out)
+        return false;
+    if (equals_icase(arg, "all")) {
+        *out = zone_all;
+        return true;
+    }
+    if (equals_icase(arg, "scrollwheel") || equals_icase(arg, "scroll")) {
+        *out = zone_scrollwheel;
+        return true;
+    }
+    if (equals_icase(arg, "logo")) {
+        *out = zone_logo;
+        return true;
+    }
+    return false;
+}
+
 bool harpe_parse_speed(const char *arg, AnimationSpeed *out)
 {
     if (!arg || !out)
@@ -440,6 +459,24 @@ const char *harpe_lighting_mode_name(LightingMode mode)
         return "BatteryState";
     case light_off:
         return "Off";
+    default:
+        return "unknown";
+    }
+}
+
+const char *harpe_lighting_zone_name(LightingZone zone)
+{
+    switch (zone) {
+    case zone_all:
+        return "all";
+    case zone_scrollwheel:
+        return "scrollwheel";
+    case zone_logo:
+        return "logo";
+    case zone_underglow:
+        return "underglow";
+    case zone_dock:
+        return "dock";
     default:
         return "unknown";
     }
@@ -992,12 +1029,12 @@ void harpe_usage(FILE *out)
         "Global options:\n"
         "  --mode <auto|omni|wired>  Select connection mode (default: auto)\n"
         "  --no-save                 Apply live without flashing onboard memory\n"
-        "  --raw                     Print raw hex HID reports (status / rgb status)\n"
+        "  --raw                     Print raw hex HID reports (status / rgb commands)\n"
         "\n"
         "Status:\n"
         "  rog-harpe-mac [status] [--raw]\n"
         "\n"
-        "RGB (zone: scrollwheel):\n"
+        "RGB (zone: scrollwheel; writes default to zone 'all' / 0x03 per G-Helper & OpenRGB):\n"
         "  rog-harpe-mac rgb status [--raw]\n"
         "  rog-harpe-mac rgb set <cycle|static|breathing|reactive|battery|off> [RRGGBB] [opts]\n"
         "  rog-harpe-mac rgb cycle [opts]\n"
@@ -1005,9 +1042,10 @@ void harpe_usage(FILE *out)
         "  rog-harpe-mac rgb breathing <RRGGBB> [opts]\n"
         "  rog-harpe-mac rgb reactive <RRGGBB> [opts]\n"
         "  rog-harpe-mac rgb battery [opts]\n"
-        "  rog-harpe-mac rgb off [--brightness 0-100] [--no-save]\n"
+        "  rog-harpe-mac rgb off [--brightness 0-100] [--zone <all|scrollwheel|logo>] [--no-save] [--raw]\n"
         "  RGB opts: --brightness <0-100> --speed <slow|medium|fast>\n"
-        "            --direction <clockwise|counterclockwise|cw|ccw> --random <on|off> --no-save\n"
+        "            --direction <clockwise|counterclockwise|cw|ccw> --random <on|off>\n"
+        "            --zone <all|scrollwheel|logo> --no-save --raw\n"
         "\n"
         "Profile & DPI:\n"
         "  rog-harpe-mac profile set <1-5> [--no-save]\n"
@@ -1077,6 +1115,14 @@ static bool parse_rgb_options(int pos_start, int pos_count, char **pos,
             }
             cmd->has_color = true;
             i += 2;
+        } else if (strcmp(opt, "--zone") == 0) {
+            if (i + 1 >= pos_count || !harpe_parse_lighting_zone(pos[i + 1], &cmd->rgb_zone)) {
+                set_err(err_buf, err_cap,
+                        "Invalid --zone value (expected all|scrollwheel|logo).");
+                return false;
+            }
+            cmd->has_zone = true;
+            i += 2;
         } else {
             set_err(err_buf, err_cap, "Unknown or unexpected RGB option.");
             return false;
@@ -1124,6 +1170,7 @@ bool harpe_parse_command(int argc, char **argv, Command *command,
         return false;
     memset(command, 0, sizeof(*command));
     command->mode = conn_mode_auto;
+    command->rgb_zone = zone_all;
     if (err_buf && err_cap > 0)
         err_buf[0] = '\0';
 
@@ -1174,10 +1221,6 @@ bool harpe_parse_command(int argc, char **argv, Command *command,
             set_err(err_buf, err_cap, "Expected rgb subcommand.");
             return false;
         }
-        if (command->show_raw) {
-            set_err(err_buf, err_cap, "--raw is only valid for status and rgb status.");
-            return false;
-        }
 
         int opt_start = 2;
         bool color_required = false;
@@ -1220,7 +1263,7 @@ bool harpe_parse_command(int argc, char **argv, Command *command,
     }
 
     if (command->show_raw) {
-        set_err(err_buf, err_cap, "--raw is only valid for status and rgb status.");
+        set_err(err_buf, err_cap, "--raw is only valid for status and rgb commands.");
         return false;
     }
 

@@ -208,6 +208,8 @@ typedef struct {
     int accel_value;
 
     LightingMode rgb_mode;
+    bool has_zone;
+    LightingZone rgb_zone;
     bool has_brightness;
     int brightness;
     bool has_speed;
@@ -239,6 +241,7 @@ bool harpe_parse_power_off(const char *arg, PowerOffSetting *out);
 bool harpe_parse_lod(const char *arg, LiftOffDistance *out);
 bool harpe_parse_debounce_ms(const char *arg, DebounceCode *out);
 bool harpe_parse_lighting_mode(const char *arg, LightingMode *out);
+bool harpe_parse_lighting_zone(const char *arg, LightingZone *out);
 bool harpe_parse_speed(const char *arg, AnimationSpeed *out);
 bool harpe_parse_direction(const char *arg, AnimationDirection *out);
 bool harpe_parse_bool(const char *arg, bool *out);
@@ -250,6 +253,7 @@ const char *harpe_lod_name(LiftOffDistance lod);
 const char *harpe_debounce_name(uint8_t code);
 bool harpe_debounce_is_standard(uint8_t code);
 const char *harpe_lighting_mode_name(LightingMode mode);
+const char *harpe_lighting_zone_name(LightingZone zone);
 const char *harpe_speed_name(AnimationSpeed speed);
 const char *harpe_direction_name(AnimationDirection direction);
 

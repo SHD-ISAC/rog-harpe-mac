@@ -27,7 +27,7 @@ Connect the receiver (or USB cable) and wake the mouse before running `status`. 
 | --- | --- |
 | `--mode <auto\|omni\|wired>` | Choose connection mode (default: `auto`, preferring wired USB `0b05:1a92` if both are attached). |
 | `--no-save` | Apply write commands to live mouse memory only; skip onboard flash commit (`50 03`). |
-| `--raw` | Print raw 64-byte hex HID reports on `status` and `rgb status`. |
+| `--raw` | Print raw 64-byte hex HID reports on `status`, `rgb status`, and `rgb` write commands (`TX`/`RX`). |
 
 ## Commands
 
@@ -49,10 +49,12 @@ When an optional query returns `FF AA` or is unavailable in the current connecti
 | `./rog-harpe-mac rgb breathing <RRGGBB> [opts]` | Set `Breathing` mode with hex color. |
 | `./rog-harpe-mac rgb reactive <RRGGBB> [opts]` | Set `React` mode with hex color (`react` alias also accepted). |
 | `./rog-harpe-mac rgb battery [opts]` | Set `BatteryState` mode. |
-| `./rog-harpe-mac rgb off [--brightness 0-100] [--no-save]` | Turn Scrollwheel LED off (`0xF0`). |
+| `./rog-harpe-mac rgb off [--brightness 0-100] [--zone <all\|scrollwheel\|logo>] [--no-save] [--raw]` | Turn Scrollwheel LED off (`0xF0`). |
 | `./rog-harpe-mac rgb set <mode> [RRGGBB] [opts]` | Generic RGB setter (omitting `RRGGBB` keeps the current color for color modes; omitting `--brightness` keeps current brightness). |
 
-RGB options: `--brightness <0-100>`, `--speed <slow|medium|fast>`, `--direction <clockwise|counterclockwise|cw|ccw>`, `--random <on|off>`, `--no-save`.
+RGB options: `--brightness <0-100>`, `--speed <slow|medium|fast>`, `--direction <clockwise|counterclockwise|cw|ccw>`, `--random <on|off>`, `--zone <all|scrollwheel|logo>` (default: `all` / `0x03`, matching G-Helper and OpenRGB), `--no-save`, `--raw`.
+
+RGB write commands always send `51 28` even when `12 03 00` already reports the same mode and brightness, so an animation stuck in a prior state can be re-triggered. For animated modes, G-Helper and `libratbag` always follow `51 28` with `50 03` (`FlushSettings`); if `--no-save` does not visibly restart an animation, re-run without `--no-save`.
 
 Per `seerge/g-helper`'s `AsusMouse.cs` implementation for Harpe Ace Aim Lab Edition, the speed (`0x09`/`0x07`/`0x05`), direction (`0x00`/`0x01`), and random-color (`0x00`/`0x01`) bytes are only sent as non-zero for modes that declare support; for modes such as `ColorCycle`, `Static`, `Breathing`, `React`, `BatteryState`, and `Off`, the utility writes `0x00` for those bytes and prints a note if you explicitly pass them.
 

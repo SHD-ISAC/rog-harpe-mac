@@ -42,6 +42,7 @@ typedef struct {
     size_t header_length;
     Reply reply;
     bool waiting;
+    bool trace_raw;
 } Connection;
 
 typedef struct {
@@ -196,15 +197,17 @@ static void receive_report(void *context, IOReturn result, void *sender,
         return;
 
     if (harpe_is_error_report(&canonical)) {
+        connection->response = canonical;
         connection->reply = reply_error;
     } else if (harpe_is_empty_report(&canonical)) {
+        connection->response = canonical;
         connection->reply = reply_empty;
     } else if (harpe_response_matches(&connection->request, &canonical,
                                       connection->header_length)) {
+        connection->response = canonical;
         if (harpe_is_payload_error(&canonical)) {
             connection->reply = reply_error;
         } else {
-            connection->response = canonical;
             connection->reply = reply_ok;
         }
     }
@@ -251,6 +254,12 @@ static Reply exchange(Connection *connection, Report request, size_t header_leng
     if (!harpe_frame_outgoing(request.bytes[0], &request, wire, sizeof(wire), &wire_len))
         return reply_failed;
 
+    if (connection->trace_raw) {
+        char tx_hex[harpe_report_size * 3 + 1];
+        harpe_format_hex(&request, tx_hex, sizeof(tx_hex));
+        fprintf(stderr, "TX: %s\n", tx_hex);
+    }
+
     connection->request = request;
     connection->header_length = header_length;
     connection->reply = reply_pending;
@@ -264,6 +273,13 @@ static Reply exchange(Connection *connection, Report request, size_t header_leng
         connection->reply = reply_failed;
     }
     connection->waiting = false;
+    if (connection->trace_raw &&
+        (connection->reply == reply_ok || connection->reply == reply_error ||
+         connection->reply == reply_empty)) {
+        char rx_hex[harpe_report_size * 3 + 1];
+        harpe_format_hex(&connection->response, rx_hex, sizeof(rx_hex));
+        fprintf(stderr, "RX: %s\n", rx_hex);
+    }
     if (connection->reply == reply_pending)
         return reply_timed_out;
     return connection->reply;
@@ -482,49 +498,76 @@ static void warn_ignored_rgb_fields(const Command *cmd)
 static bool run_rgb_set(Connection *connection, const Command *cmd)
 {
     uint8_t rid = connection->mouse_report_id;
+    LightingZone zone = cmd->has_zone ? cmd->rgb_zone : zone_all;
+    bool prev_trace = connection->trace_raw;
+    connection->trace_raw = cmd->show_raw;
+
     LightingSetting current = {0};
     read_rgb_setting(connection, &current);
 
     LightingSetting wanted;
     if (!harpe_rmw_rgb(&current, cmd, &wanted)) {
+        connection->trace_raw = prev_trace;
         fputs("Invalid RGB setting parameters.\n", stderr);
         return false;
     }
     warn_ignored_rgb_fields(cmd);
 
-    if (current.valid && harpe_rgb_matches(&current, &wanted)) {
-        harpe_print_rgb_status(stdout, &current, false);
-        return true;
-    }
-
+    /*
+     * Always emit 51 28 (and 50 03 unless --no-save) even when 12 03 00 already
+     * reports the same mode/brightness so an LED animation stuck in a prior
+     * state (e.g. Static -> ColorCycle) can be explicitly re-triggered.
+     */
     Report write;
-    if (!harpe_build_set_rgb(rid, &wanted, zone_scrollwheel, &write)) {
+    if (!harpe_build_set_rgb(rid, &wanted, zone, &write)) {
+        connection->trace_raw = prev_trace;
         fputs("Failed to build RGB write packet.\n", stderr);
         return false;
     }
-    if (!send_write(connection, "RGB write", write, false))
+    if (!send_write(connection, "RGB write", write, false)) {
+        connection->trace_raw = prev_trace;
         return false;
+    }
 
     LightingSetting check;
     if (!read_rgb_setting(connection, &check) || !harpe_rgb_matches(&check, &wanted)) {
+        connection->trace_raw = prev_trace;
         fputs("RGB change did not verify on readback. Run 'rgb status --raw' to inspect.\n",
               stderr);
         return false;
     }
 
     if (!cmd->no_save) {
-        if (!flush_onboard(connection))
+        if (!flush_onboard(connection)) {
+            connection->trace_raw = prev_trace;
             return false;
+        }
         if (!read_rgb_setting(connection, &check) || !harpe_rgb_matches(&check, &wanted)) {
+            connection->trace_raw = prev_trace;
             fputs("Could not verify saved RGB settings. Run 'rgb status --raw' to inspect.\n",
                   stderr);
             return false;
         }
     } else {
         fputs("Applied live (--no-save); onboard flash was not updated.\n", stderr);
+        if (wanted.mode != light_static && wanted.mode != light_off) {
+            fputs("Note: G-Helper and libratbag always follow 51 28 with 50 03. "
+                  "If an animated effect does not visibly restart with --no-save, "
+                  "re-run without --no-save.\n", stderr);
+        }
     }
 
-    harpe_print_rgb_status(stdout, &check, false);
+    if (!harpe_lighting_supports_color(wanted.mode) &&
+        (check.color.r != 0 || check.color.g != 0 || check.color.b != 0)) {
+        fprintf(stderr,
+                "Note: 12 03 00 retained previous RGB bytes (#%02X%02X%02X); "
+                "Harpe Ace firmware may keep the last static color register in %s mode.\n",
+                check.color.r, check.color.g, check.color.b,
+                harpe_lighting_mode_name(wanted.mode));
+    }
+
+    connection->trace_raw = prev_trace;
+    harpe_print_rgb_status(stdout, &check, cmd->show_raw);
     return true;
 }
 
