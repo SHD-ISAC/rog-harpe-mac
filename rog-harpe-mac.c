@@ -550,11 +550,6 @@ static bool run_rgb_set(Connection *connection, const Command *cmd)
         }
     } else {
         fputs("Applied live (--no-save); onboard flash was not updated.\n", stderr);
-        if (wanted.mode != light_static && wanted.mode != light_off) {
-            fputs("Note: G-Helper and libratbag always follow 51 28 with 50 03. "
-                  "If an animated effect does not visibly restart with --no-save, "
-                  "re-run without --no-save.\n", stderr);
-        }
     }
 
     if (!harpe_lighting_supports_color(wanted.mode) &&

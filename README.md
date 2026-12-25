@@ -2,7 +2,7 @@
 
 A native macOS command-line utility for the **ROG Harpe Ace Aim Lab Edition** connected either via the **ROG OMNI Receiver** (`0b05:1ace`, paired mouse PID `0x1a94`) or **wired USB** (`0b05:1a92`). It uses macOS IOKit, runs on demand, verifies readback on every write, and saves changes to the mouse's active onboard profile unless `--no-save` is passed.
 
-An owner used `v0.1.0-alpha.1` to set the four DPI stages of a Harpe Ace Aim Lab Edition to 1600, 2400, 3200 and 4800. After switching the mouse to wired mode and back to 2.4 GHz, `status` read back all four values in onboard profile 1 via the OMNI receiver. It also reported an active Booster and an 8000 Hz configured rate. GitHub Actions builds the universal binary, runs protocol/CLI unit tests, and checks argument handling. Polling-rate writes and the new RGB/power/sensor commands still need hardware testing on macOS.
+An owner used `v0.1.0-alpha.1` to set the four DPI stages of a Harpe Ace Aim Lab Edition to 1600, 2400, 3200 and 4800. After switching the mouse to wired mode and back to 2.4 GHz, `status` read back all four values in onboard profile 1 via the OMNI receiver. It also reported an active Booster and an 8000 Hz configured rate. In `v0.2.0` hardware testing over OMNI (`0b05:1ace`), full `status --raw` (including `Debounce`, `Acceleration`, and `Deceleration`), `profile set 1`, `rgb static 00FF00 --no-save`, and switching back to `rgb cycle --brightness 50 --no-save` with default `zone=all` (`0x03`) were all confirmed working. Wired mode, polling-rate writes, power/LOD/angle/debounce/accel writes still need hardware verification on macOS.
 
 In a later test, the owner used the DPI control in Bluetooth mode and then returned to 2.4 GHz. The next `status` read the factory stages of 400, 800, 1600 and 3200 DPI. The owner restored the custom stages through the CLI and has been unable to reproduce the symptom since. If it recurs, capture the full `status` output, including `Onboard profile`, before reapplying settings.
 
@@ -54,7 +54,7 @@ When an optional query returns `FF AA` or is unavailable in the current connecti
 
 RGB options: `--brightness <0-100>`, `--speed <slow|medium|fast>`, `--direction <clockwise|counterclockwise|cw|ccw>`, `--random <on|off>`, `--zone <all|scrollwheel|logo>` (default: `all` / `0x03`, matching G-Helper and OpenRGB), `--no-save`, `--raw`.
 
-RGB write commands always send `51 28` even when `12 03 00` already reports the same mode and brightness, so an animation stuck in a prior state can be re-triggered. For animated modes, G-Helper and `libratbag` always follow `51 28` with `50 03` (`FlushSettings`); if `--no-save` does not visibly restart an animation, re-run without `--no-save`.
+RGB write commands always send `51 28` even when `12 03 00` already reports the same mode and brightness, so an animation stuck in a prior state can be re-triggered. Over OMNI (`0b05:1ace`), using `zone=all` (`0x03`) was confirmed on hardware to switch live between `Static` and `ColorCycle` even with `--no-save`.
 
 Per `seerge/g-helper`'s `AsusMouse.cs` implementation for Harpe Ace Aim Lab Edition, the speed (`0x09`/`0x07`/`0x05`), direction (`0x00`/`0x01`), and random-color (`0x00`/`0x01`) bytes are only sent as non-zero for modes that declare support; for modes such as `ColorCycle`, `Static`, `Breathing`, `React`, `BatteryState`, and `Off`, the utility writes `0x00` for those bytes and prints a note if you explicitly pass them.
 
