@@ -85,6 +85,25 @@ jobs:
             dist/SHA256SUMS
           if-no-files-found: error
 
+      - name: Package PR test build
+        if: github.event_name == 'pull_request'
+        run: |
+          mkdir -p dist-pr/rog-harpe-mac
+          cp build/rog-harpe-mac README.md LICENSE dist-pr/rog-harpe-mac/
+          cd dist-pr
+          COPYFILE_DISABLE=1 tar -czf rog-harpe-mac-macos-universal-pr.tar.gz rog-harpe-mac
+          shasum -a 256 rog-harpe-mac-macos-universal-pr.tar.gz > SHA256SUMS
+          shasum -a 256 -c SHA256SUMS
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'pull_request'
+        with:
+          name: macos-universal-pr
+          path: |
+            dist-pr/rog-harpe-mac-macos-universal-pr.tar.gz
+            dist-pr/SHA256SUMS
+          if-no-files-found: error
+
   release:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: build
