@@ -36,17 +36,30 @@ jobs:
           mkdir -p build
           xcrun clang -std=c17 -O2 -Wall -Wextra -Wpedantic -Werror \
             -arch arm64 -arch x86_64 -mmacosx-version-min=13.0 \
-            rog-harpe-mac.c -framework IOKit -framework CoreFoundation \
+            rog-harpe-mac.c harpe_protocol.c -framework IOKit -framework CoreFoundation \
             -o build/rog-harpe-mac
           xcrun lipo build/rog-harpe-mac -verify_arch arm64 x86_64
           codesign --force --sign - --timestamp=none build/rog-harpe-mac
           codesign --verify --strict build/rog-harpe-mac
 
+      - name: Run protocol and CLI unit tests
+        run: |
+          xcrun clang -std=c17 -O2 -Wall -Wextra -Wpedantic -Werror \
+            harpe_protocol.c tests/test_protocol.c -o build/test_protocol
+          build/test_protocol
+
       - name: Smoke test CLI
         run: |
           build/rog-harpe-mac --help | grep -F '8000 Hz'
           if build/rog-harpe-mac dpi 5 4800 >build/invalid-dpi.log 2>&1 ||
-             build/rog-harpe-mac rate 3000 >build/invalid-rate.log 2>&1; then
+             build/rog-harpe-mac rate 3000 >build/invalid-rate.log 2>&1 ||
+             build/rog-harpe-mac rgb cycle --brightness 101 >build/invalid-rgb.log 2>&1 ||
+             build/rog-harpe-mac profile set 6 >build/invalid-profile.log 2>&1 ||
+             build/rog-harpe-mac power sleep 4 >build/invalid-power.log 2>&1 ||
+             build/rog-harpe-mac power low-battery 15 >build/invalid-lowbat.log 2>&1 ||
+             build/rog-harpe-mac angle adjust 31 >build/invalid-angle.log 2>&1 ||
+             build/rog-harpe-mac debounce 4 >build/invalid-debounce.log 2>&1 ||
+             build/rog-harpe-mac accel 10 >build/invalid-accel.log 2>&1; then
             echo "The CLI accepted an invalid hardware setting" >&2
             exit 1
           fi
@@ -70,6 +83,25 @@ jobs:
           path: |
             dist/rog-harpe-mac-macos-universal.tar.gz
             dist/SHA256SUMS
+          if-no-files-found: error
+
+      - name: Package PR test build
+        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')
+        run: |
+          mkdir -p dist-pr/rog-harpe-mac
+          cp build/rog-harpe-mac README.md LICENSE dist-pr/rog-harpe-mac/
+          cd dist-pr
+          COPYFILE_DISABLE=1 tar -czf rog-harpe-mac-macos-universal-pr.tar.gz rog-harpe-mac
+          shasum -a 256 rog-harpe-mac-macos-universal-pr.tar.gz > SHA256SUMS
+          shasum -a 256 -c SHA256SUMS
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')
+        with:
+          name: macos-universal-pr
+          path: |
+            dist-pr/rog-harpe-mac-macos-universal-pr.tar.gz
+            dist-pr/SHA256SUMS
           if-no-files-found: error
 
   release:
